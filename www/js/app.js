@@ -10,6 +10,12 @@ import { t, setLang, getLang } from './i18n.js';
 import { aiUsageInit, aiUsageItem } from './aiusage.js';
 import { graphSvg, graphWidth, ROW_H } from './graph.js';
 
+// A rendszer fájlkezelőjének neve a menükben (Windows: Intéző, macOS: Finder).
+const IS_WIN = /Windows/i.test(navigator.userAgent);
+const IS_MAC = !IS_WIN && /Mac/i.test(navigator.platform || navigator.userAgent);
+const FM_OPEN = IS_WIN ? 'Megnyitás Intézőben' : IS_MAC ? 'Megnyitás a Finderben' : 'Megnyitás a fájlkezelőben';
+const FM_SHOW = IS_WIN ? 'Megjelenítés Intézőben' : IS_MAC ? 'Megjelenítés a Finderben' : 'Megjelenítés a fájlkezelőben';
+
 // ───────────────────────── state ─────────────────────────
 
 const S = {
@@ -241,7 +247,7 @@ function renderTabs() {
         pointerdown: (e) => dragTab(e, i, moveRepo),
         click: () => switchRepo(i),
         contextmenu: (e) => contextMenu(e, [
-          { label: t('Megnyitás Intézőben'), icon: 'folder', action: () => invoke('reveal_in_explorer', { path: r.path }) },
+          { label: t(FM_OPEN), icon: 'folder', action: () => invoke('reveal_in_explorer', { path: r.path }) },
           { label: t('Terminál itt'), icon: 'terminal', action: () => invoke('open_terminal', { path: r.path }) },
           { label: t('Útvonal másolása'), icon: 'copy', action: () => copy(r.path) },
           '-',
@@ -940,7 +946,9 @@ async function resolve(path, side) {
 function fileMenu(e, r, list, f) {
   const multi = r.multi[list]?.size ? [...r.multi[list]] : [f.path];
   const files = list === 'unstaged' || list === 'staged' ? r.status[list].filter((x) => multi.includes(x.path)) : [f];
-  const abs = r.path + '\\' + f.path.replace(/\//g, '\\');
+  // a repo útvonalának elválasztója: Windows-on '\\', macOS / Linux alatt '/'
+  const sep = /^[A-Za-z]:|\\/.test(r.path) ? '\\' : '/';
+  const abs = r.path.replace(/[\\/]+$/, '') + sep + f.path.split('/').join(sep);
   // törölt fájl (vagy a munkakönyvtárból azóta törölt staged fájl): nincs mit megnyitni / megmutatni
   const gone = f.status === 'D' || r.status.unstaged.some((x) => x.path === f.path && x.status === 'D');
   contextMenu(e, [
@@ -954,7 +962,7 @@ function fileMenu(e, r, list, f) {
     list === 'conflicted' ? { label: t('Megjelölés feloldottként'), icon: 'check', action: () => resolve(f.path, 'mark') } : null,
     '-',
     { label: t('Megnyitás'), icon: 'file', disabled: gone, action: () => invoke('open_file', { path: abs }) },
-    { label: t('Megjelenítés Intézőben'), icon: 'folder', disabled: gone, action: () => invoke('reveal_in_explorer', { path: abs }) },
+    { label: t(FM_SHOW), icon: 'folder', disabled: gone, action: () => invoke('reveal_in_explorer', { path: abs }) },
     { label: t('Útvonal másolása'), icon: 'copy', action: () => copy(f.path) },
     S.settings.diff_tool_path && list !== 'conflicted' ? { label: t('Külső összehasonlítás'), icon: 'compare', action: extDiff(r, workingSides(list, f)) } : null,
     '-',

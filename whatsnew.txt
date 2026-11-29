@@ -1,6 +1,13 @@
 GitStar - What's new
 ====================
 
+1.0.15
+------
+- macOS / Linux: "Show in Finder" and "Open" in the right-click menu of
+  a changed file work again (the path was built with Windows
+  separators). The menu now says Finder on macOS and Explorer on
+  Windows.
+
 1.0.14
 ------
 - The app icon shows when an open repository has changes to commit or
