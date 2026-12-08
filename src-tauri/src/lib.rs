@@ -127,6 +127,8 @@ pub fn run() {
             commands::open_file,
             commands::external_diff,
             commands::detect_diff_tool,
+            commands::ftpstar_available,
+            commands::send_to_ftpstar,
             commands::open_terminal,
             commands::open_url,
             commands::ai_commit_message,

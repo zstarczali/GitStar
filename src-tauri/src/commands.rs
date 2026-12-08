@@ -1286,6 +1286,60 @@ pub fn detect_diff_tool() -> String {
     cands.into_iter().find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+/// Where FtpStar is installed; None = not found.
+fn find_ftpstar() -> Option<std::path::PathBuf> {
+    let mut cands: Vec<std::path::PathBuf> = vec![];
+    #[cfg(windows)]
+    {
+        for var in ["LOCALAPPDATA", "ProgramFiles", "ProgramW6432"] {
+            if let Some(d) = std::env::var_os(var) {
+                cands.push(Path::new(&d).join("FtpStar").join("ftpstar.exe"));
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        cands.push("/Applications/FtpStar.app/Contents/MacOS/ftpstar".into());
+        if let Some(h) = std::env::var_os("HOME") {
+            cands.push(Path::new(&h).join("Applications/FtpStar.app/Contents/MacOS/ftpstar"));
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        cands.push("/usr/bin/ftpstar".into());
+        if let Some(h) = std::env::var_os("HOME") {
+            cands.push(Path::new(&h).join("Applications/FtpStar.AppImage"));
+        }
+    }
+    let exe = if cfg!(windows) { "ftpstar.exe" } else { "ftpstar" };
+    if let Some(p) = std::env::var_os("PATH") {
+        cands.extend(std::env::split_paths(&p).map(|d| d.join(exe)));
+    }
+    cands.into_iter().find(|p| p.is_file())
+}
+
+/// Is FtpStar installed (the "Upload with FtpStar" menu item shows only then)?
+#[tauri::command]
+pub fn ftpstar_available() -> bool {
+    find_ftpstar().is_some()
+}
+
+/// Hands working-tree files to FtpStar, which asks where to upload them:
+/// `ftpstar --upload <repo> <files…>` (a running FtpStar takes them over).
+#[tauri::command]
+pub fn send_to_ftpstar(repo: String, paths: Vec<String>) -> Result<usize, String> {
+    let exe = find_ftpstar().ok_or_else(|| tr("Az FtpStar nincs telepítve.", "FtpStar is not installed."))?;
+    let root = Path::new(&repo);
+    let files: Vec<std::path::PathBuf> = paths.iter().map(|p| root.join(p)).filter(|p| p.is_file()).collect();
+    if files.is_empty() {
+        return Err(tr("Nincs feltölthető fájl (a törölt fájlok kimaradnak).", "No file to upload (deleted files are left out)."));
+    }
+    let mut cmd = Proc::new(&exe);
+    cmd.arg("--upload").arg(root).args(&files);
+    spawn(&mut cmd).map_err(|e| tr(&format!("Az FtpStar nem indult el: {e}"), &format!("Could not start FtpStar: {e}")))?;
+    Ok(files.len())
+}
+
 #[cfg(test)]
 mod diff_tool_tests {
     use super::diff_tool_argv;
