@@ -1,6 +1,14 @@
 GitStar - What's new
 ====================
 
+1.0.16
+------
+- Upload with FtpStar: the Staged list has an FtpStar button, and the
+  right-click menu of changed files an "Upload with FtpStar" item.
+  The selected files (or all staged ones) go to FtpStar, which asks
+  where to upload them (FTP, SFTP, S3, Ultimate…). Deleted files are
+  left out. Shown only when FtpStar (0.8.3 or later) is installed.
+
 1.0.15
 ------
 - macOS / Linux: "Show in Finder" and "Open" in the right-click menu of
