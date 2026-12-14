@@ -1564,6 +1564,12 @@ pub async fn ai_analyze(state: State<'_, AppState>, repo: String, req: AnalyzeRe
     Ok(AiResult { text, truncated })
 }
 
+/// The Stop button of the AI panel / AI buttons.
+#[tauri::command]
+pub fn ai_cancel() {
+    crate::ai::cancel();
+}
+
 /// Settings → AI → Test: sends a tiny request with the values typed in the
 /// dialog (not yet saved) and reports the model's answer and the time taken.
 #[tauri::command]
