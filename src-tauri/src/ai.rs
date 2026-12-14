@@ -17,7 +17,7 @@ const DEEPSEEK_URL: &str = "https://api.deepseek.com/chat/completions";
 pub const DEEPSEEK_MAX_DIFF_CHARS: usize = 300_000;
 
 pub struct AiRequest<'a> {
-    /// "anthropic" | "deepseek" | "claude-cli"
+    /// "anthropic" | "deepseek" | "claude-cli" | "ollama"
     pub provider: &'a str,
     /// API key; for "claude-cli" the CLI path from Settings (empty = find it)
     pub api_key: &'a str,
@@ -39,6 +39,10 @@ fn supports_fallback(model: &str) -> bool {
 }
 
 pub async fn complete(req: AiRequest<'_>) -> Result<String, String> {
+    if req.provider == "ollama" {
+        // api_key carries the server address (Settings::ai_key)
+        return crate::ollama::complete(req.api_key, req.model, &req.system, &req.user).await;
+    }
     if req.provider == "deepseek" {
         return complete_deepseek(req).await;
     }
@@ -170,7 +174,11 @@ async fn complete_deepseek(req: AiRequest<'_>) -> Result<String, String> {
 }
 
 pub fn cut_diff(diff: &str, provider: &str) -> (String, bool) {
-    let max = if provider == "deepseek" { DEEPSEEK_MAX_DIFF_CHARS } else { MAX_DIFF_CHARS };
+    let max = match provider {
+        "deepseek" => DEEPSEEK_MAX_DIFF_CHARS,
+        "ollama" => crate::ollama::max_input_chars(),
+        _ => MAX_DIFF_CHARS,
+    };
     if diff.len() <= max {
         return (diff.to_string(), false);
     }

@@ -31,7 +31,7 @@
 
 GitStar is a Git client with a **Tauri 2 and Rust** backend and a Fork-style interface. It runs Git operations through the installed Git executable, so hooks, credential helpers, Git LFS, and Git configuration work as they do on the command line.
 
-Current version **1.0.16**. The main-window Donate button appears after 10 minutes of foreground use. Time spent with the window unfocused or hidden pauses the timer, which resets each time GitStar starts. Donations are also available from the About dialog.
+Current version **1.0.17**. The main-window Donate button appears after 10 minutes of foreground use. Time spent with the window unfocused or hidden pauses the timer, which resets each time GitStar starts. Donations are also available from the About dialog.
 
 See [What's new](whatsnew.txt) for the release history.
 
@@ -135,15 +135,16 @@ application identity and settings location.
 
 ## AI setup
 
-In **Settings → AI → AI provider**, choose **Anthropic Claude (API key)**, **Claude Code CLI (your own login)** or **DeepSeek**.
+In **Settings → AI → AI provider**, choose **Anthropic Claude (API key)**, **Claude Code CLI (your own login)**, **DeepSeek** or **Ollama (local model)**.
 
 - **Claude** — Enter an Anthropic API key from console.anthropic.com. The default model is `claude-opus-5-5`. Choose `claude-haiku-5-5` for faster, lower-cost commit messages.
 - **Claude Code CLI** — No API key in GitStar: it runs the installed `claude` command with your own Claude login (Pro/Max subscription or the key set up in the CLI). Install Claude Code and run `claude` once in a terminal to sign in. GitStar finds the CLI in PATH, `~/.local/bin`, Homebrew or npm; you can also set its path. The model list is the same as for Anthropic Claude. Tools, MCP servers and session history are switched off for these calls.
 - **DeepSeek** — Enter a DeepSeek API key from platform.deepseek.com. The default model is `deepseek-flash`. Choose `deepseek-v4-pro` or enter another model ID under **Other…**.
+- **Ollama (local model)** — No API key and no cost: the model runs on this computer (or on a machine of the local network) through [Ollama](https://ollama.com), and the diff never leaves it. Install Ollama, pull a model (for example `ollama pull qwen3`), then pick it from the list GitStar reads from the server (default `http://localhost:11434`). The **context window** (8K–128K tokens, default 32K) sets how much of the diff the model sees; larger needs more memory.
 
 GitStar stores the API key unencrypted in `settings.json` in the app configuration folder. On Windows, this is `%APPDATA%\hu.gitstar.app\settings.json`.
 
-When a diff exceeds 600,000 characters for Claude or 300,000 for DeepSeek, GitStar sends only the beginning of the diff and indicates the truncation in the interface.
+When a diff exceeds 600,000 characters for Claude or 300,000 for DeepSeek (for Ollama: about three characters per token of the context window), GitStar sends only the beginning of the diff and indicates the truncation in the interface.
 
 ## Keyboard shortcuts
 
