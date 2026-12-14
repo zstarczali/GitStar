@@ -63,6 +63,12 @@ const aiOn = () => S.settings?.ai_enabled !== false;
 const aiKey = () => (isOllama() ? S.settings?.ollama_model || '' : isClaudeCli() ? 'cli' : (isDeepSeek() ? S.settings?.deepseek_api_key : S.settings?.anthropic_api_key) || '');
 const aiProviderName = () => (isOllama() ? 'Ollama' : isDeepSeek() ? 'DeepSeek' : isClaudeCli() ? 'Claude Code CLI' : 'Anthropic Claude');
 const aiModel = () => (isOllama() ? S.settings?.ollama_model : isDeepSeek() ? S.settings?.deepseek_model : S.settings?.ai_model) || '';
+// Stop of the running AI requests (backend ai_cancel). The next request waits
+// until the stop has reached the backend, so it is not stopped itself.
+let aiStopping = Promise.resolve();
+const aiStop = () => (aiStopping = invoke('ai_cancel').catch(() => {}));
+// Closes the AI panel and stops its request (a local model would keep working).
+const closeAiPanel = () => { const p = document.querySelector('.ai-panel'); p?.stopAi?.(); p?.remove(); };
 const prefs = () => ({
   mode: S.settings.diff_mode, context: S.settings.diff_context, ignoreWs: S.settings.diff_ignore_ws, wrap: S.settings.diff_wrap,
 });
@@ -807,23 +813,30 @@ function commitBox(r) {
   // a local model can take minutes): the busy state lives on the repo, and the
   // answer goes to the commit box on screen, not to the one this button was made with.
   const aiIdle = () => [icon('sparkle'), h('span.lbl', t('AI üzenet'))];
-  const aiBusy = () => [icon('refresh', 'spin'), h('span.lbl', t('Generálás…'))];
-  const aiBtn = h('button.btn.ai', { title: t('Commit üzenet generálása a staged diff alapján'), disabled: (!st.staged.length || r.aiBusy) || null, on: { click: async () => {
-    if (r.aiBusy) return;
+  // while the AI works the button stops it (a local model can take minutes)
+  const aiBusy = () => [icon('refresh', 'spin'), h('span.lbl', t('Leállítás'))];
+  const aiTitle = () => (r.aiBusy ? t('A commit üzenet generálásának leállítása') : t('Commit üzenet generálása a staged diff alapján'));
+  const aiBtn = h('button.btn.ai', { title: aiTitle(), disabled: (!st.staged.length && !r.aiBusy) || null, on: { click: async () => {
+    if (r.aiBusy) { r.aiStopped = true; aiStop(); return; }
     r.aiBusy = true;
-    aiBtn.disabled = true;
+    r.aiStopped = false;
     aiBtn.replaceChildren(...aiBusy());
+    aiBtn.title = aiTitle();
     const live = () => (cur() === r ? document.querySelector('.commit-box') : null);
     try {
+      await aiStopping;
       const res = await invoke('ai_commit_message', { repo: r.path });
-      r.commitMsg = res.text;
-      const box = live()?.querySelector('textarea');
-      if (box) { box.value = res.text; box.dispatchEvent(new Event('input')); }
-      if (res.truncated) toast(t('A diff nagyon nagy volt, csak az eleje került az AI-hoz.'), 'info', 6000);
-    } catch (e) { toast(e, 'err'); }
+      if (!r.aiStopped) {
+        r.commitMsg = res.text;
+        const box = live()?.querySelector('textarea');
+        if (box) { box.value = res.text; box.dispatchEvent(new Event('input')); }
+        if (res.truncated) toast(t('A diff nagyon nagy volt, csak az eleje került az AI-hoz.'), 'info', 6000);
+      }
+    } catch (e) { if (!r.aiStopped) toast(e, 'err'); }
     r.aiBusy = false;
     const btn = live()?.querySelector('.btn.ai') || aiBtn;
     btn.replaceChildren(...aiIdle());
+    btn.title = aiTitle();
     btn.disabled = !r.status?.staged?.length;
   } } }, ...(r.aiBusy ? aiBusy() : aiIdle()));
   return h('div.commit-box',
@@ -1337,7 +1350,7 @@ function aiCommit(r, hash) {
 // ───────────────────────── AI panel ─────────────────────────
 
 function aiPanel(title, run) {
-  document.querySelector('.ai-panel')?.remove();
+  closeAiPanel();
   if (!aiOn()) { toast(t('Az AI funkciók ki vannak kapcsolva (Beállítások → AI).'), 'err'); return; }
   if (!aiKey()) {
     toast(t('Az AI funkciókhoz add meg az API kulcsot a Beállításokban.'), 'err');
@@ -1346,26 +1359,35 @@ function aiPanel(title, run) {
   }
   // Summary only: the panel has no follow-up question box.
   const body = h('div.ai-body');
+  let busy = false;
+  let stopped = false;
+  // the request is dropped in the backend; its answer (or error) is not shown
+  const stop = () => { if (!busy) return; stopped = true; aiStop(); };
   const summarize = async () => {
-    const wait = h('div.ai-thinking', icon('sparkle', 'spin'), t('Az AI elemzi a változásokat…'));
+    const stopBtn = h('button.btn.sm', { title: 'Esc', on: { click: () => stop() } }, icon('stop'), t('Leállítás'));
+    const wait = h('div.ai-thinking', icon('sparkle', 'spin'), t('Az AI elemzi a változásokat…'), h('span.grow'), stopBtn);
     body.append(wait);
+    busy = true;
     try {
+      await aiStopping;
       const res = await run(null);
+      if (stopped) { wait.replaceWith(h('div.ai-q', t('Leállítva.'))); return; }
       wait.remove();
       const out = h('div', { html: markdown(res.text) });
       body.append(out);
       if (res.truncated) body.append(h('div.ai-q', t('Megjegyzés: a diff túl nagy volt, csak az eleje került elemzésre.')));
       out.scrollIntoView({ block: 'start' });
     } catch (e) {
-      wait.replaceWith(h('div', { style: { color: 'var(--danger)' } }, String(e)));
-    }
+      wait.replaceWith(stopped ? h('div.ai-q', t('Leállítva.')) : h('div', { style: { color: 'var(--danger)' } }, String(e)));
+    } finally { busy = false; }
   };
   const panel = h('div.ai-panel',
-    h('div.pane-h', h('span.spark', icon('sparkle')), title, h('span.grow'),
+    h('div.pane-h', h('span.spark', icon('sparkle')), title, h('span.sub', ` · ${aiModel() || aiProviderName()}`), h('span.grow'),
       h('button.icon-btn', { title: t('Szöveg másolása'), on: { click: () => copy(body.innerText) } }, icon('copy')),
-      h('button.icon-btn', { title: t('Bezárás'), on: { click: () => panel.remove() } }, icon('close'))),
+      h('button.icon-btn', { title: t('Bezárás (Esc)'), on: { click: () => closeAiPanel() } }, icon('close'))),
     body);
   document.body.append(panel);
+  panel.stopAi = stop;
   summarize();
 }
 
@@ -1880,7 +1902,7 @@ async function switchRepo(i) {
   S.active = i;
   persistRepos();
   document.querySelector('.console')?.remove();
-  document.querySelector('.ai-panel')?.remove();
+  closeAiPanel();
   renderAll();
   await refreshAll(cur());
 }
@@ -2353,7 +2375,7 @@ async function settingsDlg() {
   try { await invoke('update_server_check', { url: updServer.value }); S.settings.update_server = updServer.value.trim(); }
   catch (e) { toast(String(e), 'err'); }
   await saveSettings();
-  if (!aiOn()) document.querySelector('.ai-panel')?.remove();
+  if (!aiOn()) closeAiPanel();
   if (gitName.value.trim() !== ident.global_name || gitEmail.value.trim() !== ident.global_email) {
     try { await invoke('set_git_identity', { name: gitName.value, email: gitEmail.value }); toast(t('Git név és email mentve.'), 'ok'); }
     catch (e) { toast(t('A git név/email mentése nem sikerült: {0}', String(e)), 'err'); }
@@ -2560,7 +2582,7 @@ async function boot() {
     else if (e.ctrlKey && e.key === '3' && r) { e.preventDefault(); setView('compare'); }
     else if (e.ctrlKey && e.key === 'Tab' && S.repos.length > 1) { e.preventDefault(); switchRepo((S.active + (e.shiftKey ? S.repos.length - 1 : 1)) % S.repos.length); }
     else if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); diffView().jump(e.key === 'ArrowDown' ? 1 : -1); }
-    else if (e.key === 'Escape') { document.querySelector('.ai-panel')?.remove(); }
+    else if (e.key === 'Escape') { closeAiPanel(); }
   });
   // (a touchpad pinch also arrives as Ctrl+wheel, in many small steps: collect them)
   let wheelSum = 0, wheelLast = 0, wheelAt = 0;

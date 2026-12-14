@@ -92,6 +92,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             usage::ai_usage,
             ollama::ollama_models,
+            commands::ai_cancel,
             usage::ai_usage_reset,
             commands::get_settings,
             commands::save_settings,
