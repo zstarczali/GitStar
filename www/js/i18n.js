@@ -559,4 +559,6 @@ const EN = {
   'Leállítva.': 'Stopped.',
   'Leállítás': 'Stop',
   'Leállítás (Esc)': 'Stop (Esc)',
+  'A commit üzenet generálásának leállítása': 'Stop generating the commit message',
+  'Bezárás (Esc)': 'Close (Esc)',
 };

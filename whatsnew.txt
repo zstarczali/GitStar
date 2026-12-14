@@ -12,6 +12,11 @@ GitStar - What's new
   Used for every AI feature: commit messages, diff analysis and compare.
   Thinking models (qwen3, deepseek-r1...) work too: only the answer
   is shown. Token use appears in the AI usage counter.
+- AI requests can be stopped: the "AI message" button turns into
+  "Stop" while the commit message is being written, and the AI panel
+  has a Stop button (Esc or closing the panel stops it too). The
+  generated commit message is no longer lost when the window is
+  re-rendered while the AI works (e.g. after switching windows).
 
 1.0.16
 ------
