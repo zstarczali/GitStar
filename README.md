@@ -31,7 +31,7 @@
 
 GitStar is a Git client with a **Tauri 2 and Rust** backend and a Fork-style interface. It runs Git operations through the installed Git executable, so hooks, credential helpers, Git LFS, and Git configuration work as they do on the command line.
 
-Current version **1.0.17**. The main-window Donate button appears after 10 minutes of foreground use. Time spent with the window unfocused or hidden pauses the timer, which resets each time GitStar starts. Donations are also available from the About dialog.
+Current version **1.0.18**. The main-window "Buy me a coffee" button appears after 10 minutes of foreground use. Time spent with the window unfocused or hidden pauses the timer, which resets each time GitStar starts. Donations are also available from the About dialog.
 
 See [What's new](whatsnew.txt) for the release history.
 
@@ -192,7 +192,7 @@ See [whatsnew.txt](whatsnew.txt) for the changes in each version.
 
 GitStar is free and open source under the MIT License, © 2026 Zsolt Tarczali. See [LICENSE](LICENSE).
 
-If GitStar is useful to you, you can support its development with a small [donation](https://www.c64va.pro/register/donate.php) (also from the heart button in the toolbar).
+If GitStar is useful to you, you can support its development with a small [donation](https://www.c64va.pro/register/donate.php) (also from the coffee button in the toolbar).
 
 © 2026 Zsolt Tarczali
 
