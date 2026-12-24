@@ -1,7 +1,7 @@
 GitStar Installation Guide
 ==========================
 
-Version 1.0.17
+Version 1.0.18
 -------------
 Files in the Staged and Unstaged lists can be selected one by one,
 as a range (Shift) or all at once, then staged, unstaged or discarded
@@ -26,10 +26,10 @@ committed to another branch from the commit box ("Other branch...").
 For the update server, the server address is enough
 (https://www.c64va.pro/).
 
-The main-window Donate button appears after 10 minutes of foreground
-use. The timer pauses while the window is unfocused or hidden and
-resets each time GitStar starts. You can also donate from the About
-dialog at any time.
+The main-window "Buy me a coffee" button appears after 10 minutes of
+foreground use. The timer pauses while the window is unfocused or hidden
+and resets each time GitStar starts. The button is also available in the
+About dialog at any time.
 
 See whatsnew.txt for the release history.
 

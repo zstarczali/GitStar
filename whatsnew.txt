@@ -1,6 +1,11 @@
 GitStar - What's new
 ====================
 
+1.0.18
+------
+- The Donate button in the toolbar and the About dialog is now called
+  "Buy me a coffee" and has a coffee cup icon in the toolbar.
+
 1.0.17
 ------
 - Local AI with Ollama: Settings -> AI -> AI provider -> "Ollama

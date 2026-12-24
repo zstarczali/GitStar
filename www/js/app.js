@@ -339,7 +339,7 @@ function renderToolbar() {
     tb(t('Konzol'), 'console', () => toggleConsole(), { disabled: no, title: t('Git konzol (Ctrl+`)') }),
     h('div.tb-spacer'),
     tb(t(THEME_UI[nextTheme][0]), THEME_UI[nextTheme][1], toggleTheme, { title: t('Váltás sötét és világos téma között (a többi téma a Beállításokban)') }),
-    ...(S.donationVisible ? [h('span.tb-donate', tb(t('Adomány'), 'heart', () => openDonate(), { title: t('A GitStar ingyenes. Ha hasznos neked, egy kis adománnyal támogathatod a fejlesztést.') }))] : []),
+    ...(S.donationVisible ? [h('span.tb-donate', tb(t('Vegyél nekem egy kávét'), 'coffee', () => openDonate(), { title: t('A GitStar ingyenes. Ha hasznos neked, egy kis adománnyal támogathatod a fejlesztést.') }))] : []),
     tb(t('Beállítások'), 'settings', () => settingsDlg()),
     tb(t('Névjegy'), 'info', () => aboutDlg(), { title: t('A GitStar névjegye (F1)') }),
   );
@@ -2054,7 +2054,7 @@ async function aboutDlg() {
     h('div.about-free', t('A GitStar ingyenes, MIT-licencű. Ha hasznos neked, egy kis adománnyal támogathatod a fejlesztést. Köszönöm!')),
     h('div.about-copy', '© 2026 Zsolt Tarczali'));
   const res = await modal({ title: t('Névjegy'), body, buttons: [
-    { label: t('Adomány'), value: 'donate' },
+    { label: t('Vegyél nekem egy kávét'), value: 'donate' },
     { label: t('Frissítések keresése'), value: 'update' },
     { label: t('Beállítások mappa'), value: 'folder' },
     { label: t('Másolás'), value: 'copy' },
