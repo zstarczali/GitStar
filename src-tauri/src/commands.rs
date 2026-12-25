@@ -1286,49 +1286,53 @@ pub fn detect_diff_tool() -> String {
     cands.into_iter().find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Where FtpStar is installed; None = not found.
-fn find_ftpstar() -> Option<std::path::PathBuf> {
+/// Where FileStar is installed; None = not found. Up to 0.9.8 it was called
+/// FtpStar, and a Mac updated from that keeps the name of the .app.
+fn find_filestar() -> Option<std::path::PathBuf> {
     let mut cands: Vec<std::path::PathBuf> = vec![];
-    #[cfg(windows)]
-    {
-        for var in ["LOCALAPPDATA", "ProgramFiles", "ProgramW6432"] {
-            if let Some(d) = std::env::var_os(var) {
-                cands.push(Path::new(&d).join("FtpStar").join("ftpstar.exe"));
+    for (app, bin) in [("FileStar", "filestar"), ("FtpStar", "filestar"), ("FtpStar", "ftpstar")] {
+        #[cfg(windows)]
+        {
+            for var in ["LOCALAPPDATA", "ProgramFiles", "ProgramW6432"] {
+                if let Some(d) = std::env::var_os(var) {
+                    cands.push(Path::new(&d).join(app).join(format!("{bin}.exe")));
+                }
             }
         }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        cands.push("/Applications/FtpStar.app/Contents/MacOS/ftpstar".into());
-        if let Some(h) = std::env::var_os("HOME") {
-            cands.push(Path::new(&h).join("Applications/FtpStar.app/Contents/MacOS/ftpstar"));
+        #[cfg(target_os = "macos")]
+        {
+            let p = format!("Applications/{app}.app/Contents/MacOS/{bin}");
+            cands.push(Path::new("/").join(&p));
+            if let Some(h) = std::env::var_os("HOME") {
+                cands.push(Path::new(&h).join(&p));
+            }
         }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        cands.push("/usr/bin/ftpstar".into());
-        if let Some(h) = std::env::var_os("HOME") {
-            cands.push(Path::new(&h).join("Applications/FtpStar.AppImage"));
+        #[cfg(target_os = "linux")]
+        {
+            cands.push(Path::new("/usr/bin").join(bin));
+            if let Some(h) = std::env::var_os("HOME") {
+                cands.push(Path::new(&h).join(format!("Applications/{app}.AppImage")));
+            }
         }
-    }
-    let exe = if cfg!(windows) { "ftpstar.exe" } else { "ftpstar" };
-    if let Some(p) = std::env::var_os("PATH") {
-        cands.extend(std::env::split_paths(&p).map(|d| d.join(exe)));
+        let exe = if cfg!(windows) { format!("{bin}.exe") } else { bin.to_string() };
+        if let Some(p) = std::env::var_os("PATH") {
+            cands.extend(std::env::split_paths(&p).map(|d| d.join(&exe)));
+        }
     }
     cands.into_iter().find(|p| p.is_file())
 }
 
-/// Is FtpStar installed (the "Upload with FtpStar" menu item shows only then)?
+/// Is FileStar installed (the "Upload with FileStar" menu item shows only then)?
 #[tauri::command]
-pub fn ftpstar_available() -> bool {
-    find_ftpstar().is_some()
+pub fn filestar_available() -> bool {
+    find_filestar().is_some()
 }
 
-/// Hands working-tree files to FtpStar, which asks where to upload them:
-/// `ftpstar --upload <repo> <files…>` (a running FtpStar takes them over).
+/// Hands working-tree files to FileStar, which asks where to upload them:
+/// `filestar --upload <repo> <files…>` (a running FileStar takes them over).
 #[tauri::command]
-pub fn send_to_ftpstar(repo: String, paths: Vec<String>) -> Result<usize, String> {
-    let exe = find_ftpstar().ok_or_else(|| tr("Az FtpStar nincs telepítve.", "FtpStar is not installed."))?;
+pub fn send_to_filestar(repo: String, paths: Vec<String>) -> Result<usize, String> {
+    let exe = find_filestar().ok_or_else(|| tr("A FileStar nincs telepítve.", "FileStar is not installed."))?;
     let root = Path::new(&repo);
     let files: Vec<std::path::PathBuf> = paths.iter().map(|p| root.join(p)).filter(|p| p.is_file()).collect();
     if files.is_empty() {
@@ -1336,7 +1340,7 @@ pub fn send_to_ftpstar(repo: String, paths: Vec<String>) -> Result<usize, String
     }
     let mut cmd = Proc::new(&exe);
     cmd.arg("--upload").arg(root).args(&files);
-    spawn(&mut cmd).map_err(|e| tr(&format!("Az FtpStar nem indult el: {e}"), &format!("Could not start FtpStar: {e}")))?;
+    spawn(&mut cmd).map_err(|e| tr(&format!("A FileStar nem indult el: {e}"), &format!("Could not start FileStar: {e}")))?;
     Ok(files.len())
 }
 

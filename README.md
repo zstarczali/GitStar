@@ -24,14 +24,14 @@
 <p align="center">
   <a href="https://github.com/zstarczali/GitStar#readme"><img src="https://img.shields.io/badge/English-ddd" alt="English"></a>
   <a href="https://github.com/zstarczali/GitStar#readme"><img src="https://img.shields.io/badge/Magyar-ddd" alt="Magyar"></a>
-  <a href="https://github.com/zstarczali/FtpStar"><img src="https://img.shields.io/badge/sibling-FtpStar-8a2be2" alt="FtpStar"></a>
+  <a href="https://github.com/zstarczali/FtpStar"><img src="https://img.shields.io/badge/sibling-FileStar-8a2be2" alt="FileStar"></a>
   <a href="https://github.com/zstarczali/DiffStar"><img src="https://img.shields.io/badge/sibling-DiffStar-8a2be2" alt="DiffStar"></a>
 </p>
 <!-- badges:end -->
 
 GitStar is a Git client with a **Tauri 2 and Rust** backend and a Fork-style interface. It runs Git operations through the installed Git executable, so hooks, credential helpers, Git LFS, and Git configuration work as they do on the command line.
 
-Current version **1.0.18**. The main-window "Buy me a coffee" button appears after 10 minutes of foreground use. Time spent with the window unfocused or hidden pauses the timer, which resets each time GitStar starts. Donations are also available from the About dialog.
+Current version **1.0.19**. The main-window "Buy me a coffee" button appears after 10 minutes of foreground use. Time spent with the window unfocused or hidden pauses the timer, which resets each time GitStar starts. Donations are also available from the About dialog.
 
 See [What's new](whatsnew.txt) for the release history.
 

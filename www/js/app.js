@@ -658,8 +658,8 @@ function renderChanges(el, r, keep) {
     h('div.pane-h', allChk('staged'), t('Staged'), h('span.sub', count('staged')), h('span.grow'),
       h('button.btn.sm', { disabled: !selected('staged').length || null, title: t('Kijelöltek elvetése (az index és a munkakönyvtár is HEAD-re áll vissza)'), on: { click: () => discardStaged(selectedFiles('staged')) } }, t('Elvetés')),
       h('button.btn.sm', { disabled: !st.staged.length || null, title: t('Kijelöltek unstage-elése'), on: { click: () => unstagePaths(selected('staged')) } }, 'Unstage'),
-      S.ftpstar ? h('button.btn.sm', { disabled: !st.staged.length || null, title: t('Kijelöltek (vagy az összes staged fájl) feltöltése FtpStarral'),
-        on: { click: () => uploadWithFtpstar(r, (selected('staged').length ? selectedFiles('staged') : st.staged).filter((x) => x.status !== 'D').map((x) => x.path)) } }, icon('push'), 'FtpStar') : null,
+      S.filestar ? h('button.btn.sm', { disabled: !st.staged.length || null, title: t('Kijelöltek (vagy az összes staged fájl) feltöltése FileStarral'),
+        on: { click: () => uploadWithFilestar(r, (selected('staged').length ? selectedFiles('staged') : st.staged).filter((x) => x.status !== 'D').map((x) => x.path)) } }, icon('push'), 'FileStar') : null,
       h('button.btn.sm', { disabled: !st.staged.length || null, on: { click: () => unstagePaths([]) } }, t('Összes unstage'))),
     stagedList);
   const split = h('div.splitter-h');
@@ -968,10 +968,10 @@ async function resolve(path, side) {
   renderAll(true);
 }
 
-/** The working-tree files go to FtpStar, which asks where to upload them. */
-function uploadWithFtpstar(r, paths) {
-  invoke('send_to_ftpstar', { repo: r.path, paths })
-    .then((n) => toast(t('{0} fájl átadva az FtpStarnak.', n)))
+/** The working-tree files go to FileStar, which asks where to upload them. */
+function uploadWithFilestar(r, paths) {
+  invoke('send_to_filestar', { repo: r.path, paths })
+    .then((n) => toast(t('{0} fájl átadva a FileStarnak.', n)))
     .catch((e) => toast(e, 'err'));
 }
 
@@ -997,7 +997,7 @@ function fileMenu(e, r, list, f) {
     { label: t(FM_SHOW), icon: 'folder', disabled: gone, action: () => invoke('reveal_in_explorer', { path: abs }) },
     { label: t('Útvonal másolása'), icon: 'copy', action: () => copy(f.path) },
     S.settings.diff_tool_path && list !== 'conflicted' ? { label: t('Külső összehasonlítás'), icon: 'compare', action: extDiff(r, workingSides(list, f)) } : null,
-    S.ftpstar && (list === 'staged' || list === 'unstaged') ? { label: multi.length > 1 ? t('Feltöltés FtpStarral ({0})…', multi.length) : t('Feltöltés FtpStarral…'), icon: 'push', action: () => uploadWithFtpstar(r, files.filter((x) => x.status !== 'D').map((x) => x.path)) } : null,
+    S.filestar && (list === 'staged' || list === 'unstaged') ? { label: multi.length > 1 ? t('Feltöltés FileStarral ({0})…', multi.length) : t('Feltöltés FileStarral…'), icon: 'push', action: () => uploadWithFilestar(r, files.filter((x) => x.status !== 'D').map((x) => x.path)) } : null,
     '-',
     f.status !== '?' ? { label: t('Fájl előzmények'), icon: 'history', action: () => fileHistory(f.path) } : null,
     f.status !== '?' && f.status !== 'A' ? { label: 'Blame', icon: 'blame', action: () => showBlame(f.path, '') } : null,
@@ -2508,7 +2508,7 @@ async function boot() {
   try { S.settings = await invoke('get_settings'); }
   catch (e) { S.settings = { theme: 'dark', diff_mode: 'split', diff_context: 3, log_limit: 1500, recent_repos: [], open_repos: [] }; toast(e, 'err'); }
   S.settings.ui_state ||= {};
-  S.ftpstar = await invoke('ftpstar_available').catch(() => false);
+  S.filestar = await invoke('filestar_available').catch(() => false);
   initUiState(S.settings.ui_state, debounce(() => saveSettings(), 300));
   applyLang();
   applyTheme();

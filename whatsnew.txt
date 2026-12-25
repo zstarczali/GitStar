@@ -1,6 +1,11 @@
 GitStar - What's new
 ====================
 
+1.0.19
+------
+- FtpStar is now called FileStar: the upload button and menu item have
+  the new name, and work with both FileStar and an older FtpStar.
+
 1.0.18
 ------
 - The Donate button in the toolbar and the About dialog is now called
