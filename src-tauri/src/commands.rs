@@ -1197,6 +1197,17 @@ fn difftool_root() -> std::path::PathBuf {
     std::env::temp_dir().join("gitstar-difftool")
 }
 
+/// Drops the temporary copies under `root` that are older than a day.
+fn remove_old_copies(root: &Path) {
+    if let Ok(rd) = std::fs::read_dir(root) {
+        for e in rd.flatten() {
+            let old = e.metadata().and_then(|m| m.modified()).ok()
+                .and_then(|m| m.elapsed().ok()).is_some_and(|d| d.as_secs() > 86_400);
+            if old { let _ = std::fs::remove_dir_all(e.path()); }
+        }
+    }
+}
+
 /// Writes one side to a file the tool can open. The working tree file is used
 /// in place, so the changes made in the tool are saved into the repository.
 fn diff_side_file(git: &Git, repo: &str, dir: &Path, side: &Option<DiffSide>, other: &str) -> Result<String, String> {
@@ -1240,14 +1251,7 @@ pub async fn external_diff(state: State<'_, AppState>, repo: String, left: Optio
     let git = state.git();
     blocking(move || {
         let root = difftool_root();
-        // copies of earlier comparisons older than a day
-        if let Ok(rd) = std::fs::read_dir(&root) {
-            for e in rd.flatten() {
-                let old = e.metadata().and_then(|m| m.modified()).ok()
-                    .and_then(|m| m.elapsed().ok()).is_some_and(|d| d.as_secs() > 86_400);
-                if old { let _ = std::fs::remove_dir_all(e.path()); }
-            }
-        }
+        remove_old_copies(&root);
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         let dir = root.join(format!("{}-{stamp}", std::process::id()));
         let any_path = left.as_ref().or(right.as_ref()).map(|x| x.path.clone()).unwrap_or_default();
@@ -1328,20 +1332,118 @@ pub fn filestar_available() -> bool {
     find_filestar().is_some()
 }
 
-/// Hands working-tree files to FileStar, which asks where to upload them:
-/// `filestar --upload <repo> <files…>` (a running FileStar takes them over).
-#[tauri::command]
-pub fn send_to_filestar(repo: String, paths: Vec<String>) -> Result<usize, String> {
-    let exe = find_filestar().ok_or_else(|| tr("A FileStar nincs telepítve.", "FileStar is not installed."))?;
-    let root = Path::new(&repo);
-    let files: Vec<std::path::PathBuf> = paths.iter().map(|p| root.join(p)).filter(|p| p.is_file()).collect();
-    if files.is_empty() {
-        return Err(tr("Nincs feltölthető fájl (a törölt fájlok kimaradnak).", "No file to upload (deleted files are left out)."));
+/// The files of `paths` as they are in the commit `rev`, with their base folder.
+/// When the working tree holds the same versions, those files are used (FileStar
+/// remembers the target per base folder); otherwise copies are written under `tmp`.
+/// Paths missing from the commit, submodules and symlinks are left out.
+fn commit_files(git: &Git, repo: &str, rev: &str, paths: &[String], tmp: &Path) -> Result<(std::path::PathBuf, Vec<std::path::PathBuf>), String> {
+    use std::collections::HashSet;
+    let hash = git.run(repo, &["rev-parse", "--verify", "--end-of-options", &format!("{rev}^{{commit}}")])?.trim().to_string();
+    let tree = git.run(repo, &["ls-tree", "-r", "-z", "--full-tree", &hash])?;
+    // "<mode> <type> <object>\t<path>"; 100644 / 100755 = regular file
+    let regular: HashSet<&str> = tree.split('\0').filter_map(|l| l.split_once('\t'))
+        .filter(|(meta, _)| meta.starts_with("100")).map(|(_, p)| p).collect();
+    let paths: Vec<&String> = paths.iter()
+        .filter(|p| regular.contains(p.as_str()))
+        .filter(|p| Path::new(p).components().all(|c| matches!(c, std::path::Component::Normal(_))))
+        .collect();
+
+    let root = Path::new(repo);
+    let changed = git.run(repo, &["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", &hash])?;
+    let changed: HashSet<&str> = changed.split('\0').collect();
+    if paths.iter().all(|p| !changed.contains(p.as_str()) && root.join(p).is_file()) {
+        return Ok((root.to_path_buf(), paths.iter().map(|p| root.join(p)).collect()));
     }
-    let mut cmd = Proc::new(&exe);
-    cmd.arg("--upload").arg(root).args(&files);
-    spawn(&mut cmd).map_err(|e| tr(&format!("A FileStar nem indult el: {e}"), &format!("Could not start FileStar: {e}")))?;
-    Ok(files.len())
+
+    let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "repo".into());
+    let base = tmp.join(&hash).join(name);
+    let mut files = vec![];
+    for p in paths {
+        // --filters: line endings and LFS as on checkout
+        let bytes = git.run_bytes(repo, &["cat-file", "--filters", &format!("{hash}:{p}")])?;
+        let f = base.join(p);
+        if let Some(d) = f.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&f, bytes).map_err(|e| e.to_string())?;
+        files.push(f);
+    }
+    Ok((base, files))
+}
+
+/// Hands files to FileStar, which asks where to upload them:
+/// `filestar --upload <base> <files…>` (a running FileStar takes them over).
+/// `rev` = the commit whose versions are sent; None = the working tree.
+#[tauri::command]
+pub async fn send_to_filestar(state: State<'_, AppState>, repo: String, paths: Vec<String>, rev: Option<String>) -> Result<usize, String> {
+    let git = state.git();
+    blocking(move || {
+        let exe = find_filestar().ok_or_else(|| tr("A FileStar nincs telepítve.", "FileStar is not installed."))?;
+        let (base, files) = match rev {
+            Some(rev) => {
+                let tmp = std::env::temp_dir().join("gitstar-filestar");
+                remove_old_copies(&tmp);
+                commit_files(&git, &repo, &rev, &paths, &tmp)?
+            }
+            None => {
+                let root = Path::new(&repo).to_path_buf();
+                let files = paths.iter().map(|p| root.join(p)).filter(|p| p.is_file()).collect();
+                (root, files)
+            }
+        };
+        if files.is_empty() {
+            return Err(tr("Nincs feltölthető fájl (a törölt fájlok kimaradnak).", "No file to upload (deleted files are left out)."));
+        }
+        let mut cmd = Proc::new(&exe);
+        cmd.arg("--upload").arg(&base).args(&files);
+        spawn(&mut cmd).map_err(|e| tr(&format!("A FileStar nem indult el: {e}"), &format!("Could not start FileStar: {e}")))?;
+        Ok(files.len())
+    })
+    .await
+}
+
+#[cfg(test)]
+mod filestar_tests {
+    use super::{commit_files, Git};
+
+    #[test]
+    fn files_of_a_commit() {
+        let dir = std::env::temp_dir().join(format!("gitstar-filestar-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (repo, tmp) = (dir.join("repo"), dir.join("tmp"));
+        std::fs::create_dir_all(repo.join("sub")).unwrap();
+        let r = repo.to_str().unwrap();
+        let git = Git::new("");
+        let commit = |msg: &str| {
+            git.run(r, &["add", "-A"]).unwrap();
+            git.run(r, &["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", msg]).unwrap();
+        };
+        git.run(r, &["init", "-q"]).unwrap();
+        std::fs::write(repo.join("sub/á b.txt"), "one").unwrap();
+        std::fs::write(repo.join("gone.txt"), "gone").unwrap();
+        commit("1");
+        std::fs::write(repo.join("sub/á b.txt"), "two").unwrap();
+        std::fs::remove_file(repo.join("gone.txt")).unwrap();
+        commit("2");
+        let paths = ["sub/á b.txt".to_string(), "gone.txt".to_string()];
+
+        // same as the working tree: the real file, without the deleted one
+        let (base, files) = commit_files(&git, r, "HEAD", &paths, &tmp).unwrap();
+        assert_eq!(base, repo);
+        assert_eq!(files, vec![repo.join("sub/á b.txt")]);
+
+        // an older commit: copies with the old content, folders kept
+        let (base, files) = commit_files(&git, r, "HEAD~1", &paths, &tmp).unwrap();
+        assert!(base.starts_with(&tmp));
+        assert_eq!(files, vec![base.join("sub/á b.txt"), base.join("gone.txt")]);
+        assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), "one");
+
+        // a local edit does not leak into the commit's version
+        std::fs::write(repo.join("sub/á b.txt"), "local edit").unwrap();
+        let (_, files) = commit_files(&git, r, "HEAD", &paths, &tmp).unwrap();
+        assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), "two");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 GitStar Installation Guide
 ==========================
 
-Version 1.0.19
+Version 1.0.20
 -------------
 Files in the Staged and Unstaged lists can be selected one by one,
 as a range (Shift) or all at once, then staged, unstaged or discarded

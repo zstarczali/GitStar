@@ -38,7 +38,7 @@ class Repo {
     this.selCommit = null;
     this.commitDetails = null;
     this.selFile = null;          // {list: 'staged'|'unstaged'|'conflicted'|'commit'|'compare', path}
-    this.multi = { staged: new Set(), unstaged: new Set() };
+    this.multi = { staged: new Set(), unstaged: new Set(), commit: new Set() };
     this.anchor = {};
     this.logRev = '';             // '' = all branches
     this.logPath = '';            // file history filter
@@ -553,9 +553,18 @@ function opBanner(r) {
     abort ? h('button.btn.sm', { on: { click: async () => { if (await confirmDlg(t('Megszakítás'), t('Megszakítod: {0}?', opName(o)), t('Megszakítás'), true)) op(t('{0} megszakítása', opName(o)), abort); } } }, t('Megszakítás')) : null);
 }
 
+/** Redraws after the multi-selection of a list changed. */
+function redrawSelection(r, list) {
+  const el = list === 'commit' && document.querySelector('.details');
+  if (el) renderDetails(el, r, true);
+  else renderContent(true);
+}
+
 function fileRow(r, list, f, onSelect) {
   const sel = r.selFile && r.selFile.list === list && r.selFile.path === f.path;
-  const multi = r.multi[list]?.has(f.path);
+  // the files of a commit are selected for FileStar only
+  const m = list === 'commit' && !S.filestar ? null : r.multi[list];
+  const multi = m?.has(f.path);
   const dir = dirname(f.path);
   const stLetter = f.status === '?' ? 'A' : f.status;
   const actions = [];
@@ -567,14 +576,14 @@ function fileRow(r, list, f, onSelect) {
     actions.push(h('button.icon-btn', { title: t('Elvetés'), on: { click: (e) => { e.stopPropagation(); discardStaged([f]); } } }, icon('undo')));
   }
   // checkbox: adds / removes the file from the selection without opening its diff
-  const chk = r.multi[list] ? h('input.fchk', { type: 'checkbox', checked: multi || null, title: t('Kijelölés (Shift = tartomány)'),
+  const chk = m ? h('input.fchk', { type: 'checkbox', checked: multi || null, title: t('Kijelölés (Shift = tartomány)'),
     on: {
       click: (e) => {
         e.stopPropagation();
         if (e.shiftKey) rangeSelect(r, list, f.path);
-        else { const m = r.multi[list]; m.has(f.path) ? m.delete(f.path) : m.add(f.path); }
+        else m.has(f.path) ? m.delete(f.path) : m.add(f.path);
         r.anchor[list] = f.path;
-        renderContent(true);
+        redrawSelection(r, list);
       },
       dblclick: (e) => e.stopPropagation(),
     } }) : null;
@@ -582,20 +591,27 @@ function fileRow(r, list, f, onSelect) {
     title: f.old_path && f.status !== 'U' ? `${f.old_path} → ${f.path}` : f.path,
     on: {
       click: (e) => {
-        if (r.multi[list] && e.shiftKey) {
+        if (m && e.shiftKey) {
           rangeSelect(r, list, f.path);
-          renderContent(true);
+          redrawSelection(r, list);
           return;
         }
-        if (r.multi[list] && (e.ctrlKey || e.metaKey)) {
-          const m = r.multi[list];
+        if (m && (e.ctrlKey || e.metaKey)) {
           if (m.size === 0 && r.selFile?.list === list) m.add(r.selFile.path);
           m.has(f.path) ? m.delete(f.path) : m.add(f.path);
           r.anchor[list] = f.path;
-          renderContent(true);
+          redrawSelection(r, list);
           return;
         }
-        if (r.multi[list]) { r.multi.staged.clear(); r.multi.unstaged.clear(); r.anchor[list] = f.path; }
+        if (m && list === 'commit') {
+          const had = m.size > 0;
+          m.clear();
+          r.anchor.commit = f.path;
+          onSelect(f);
+          if (had) redrawSelection(r, list);
+          return;
+        }
+        if (m) { r.multi.staged.clear(); r.multi.unstaged.clear(); r.anchor[list] = f.path; }
         onSelect(f);
       },
       dblclick: () => { if (list === 'unstaged') stagePaths([f.path]); else if (list === 'staged') unstagePaths([f.path]); },
@@ -609,7 +625,7 @@ function fileRow(r, list, f, onSelect) {
 
 // Shift: everything between the last clicked file (or the open one) and this one
 function rangeSelect(r, list, path) {
-  const paths = r.status[list].map((x) => x.path);
+  const paths = (list === 'commit' ? r.commitDetails.files : r.status[list]).map((x) => x.path);
   const from = r.anchor[list] ?? (r.selFile?.list === list ? r.selFile.path : path);
   let a = paths.indexOf(from);
   const b = paths.indexOf(path);
@@ -968,16 +984,27 @@ async function resolve(path, side) {
   renderAll(true);
 }
 
-/** The working-tree files go to FileStar, which asks where to upload them. */
-function uploadWithFilestar(r, paths) {
-  invoke('send_to_filestar', { repo: r.path, paths })
+/** The files go to FileStar, which asks where to upload them; rev = their version in that commit, else the working tree. */
+function uploadWithFilestar(r, paths, rev = null) {
+  return invoke('send_to_filestar', { repo: r.path, paths, rev })
     .then((n) => toast(t('{0} fájl átadva a FileStarnak.', n)))
     .catch((e) => toast(e, 'err'));
 }
 
+/** Files changed by a commit: those in `only`, else all of them (deleted ones are left out). */
+async function uploadCommit(r, hash, only = null) {
+  try {
+    const d = r.commitDetails?.hash === hash ? r.commitDetails : await invoke('commit_details', { repo: r.path, hash });
+    await uploadWithFilestar(r, d.files.filter((f) => f.status !== 'D' && (!only?.size || only.has(f.path))).map((f) => f.path), d.hash);
+  } catch (e) { toast(e, 'err'); }
+}
+
 function fileMenu(e, r, list, f) {
-  const multi = r.multi[list]?.size ? [...r.multi[list]] : [f.path];
-  const files = list === 'unstaged' || list === 'staged' ? r.status[list].filter((x) => multi.includes(x.path)) : [f];
+  // in a commit a file outside the selection is handled alone
+  const multi = r.multi[list]?.size && (list !== 'commit' || r.multi.commit.has(f.path)) ? [...r.multi[list]] : [f.path];
+  const all = list === 'commit' ? r.commitDetails.files : list === 'unstaged' || list === 'staged' ? r.status[list] : [f];
+  const files = all.filter((x) => multi.includes(x.path));
+  const rev = list === 'commit' ? r.commitDetails?.hash : null;
   // a repo útvonalának elválasztója: Windows-on '\\', macOS / Linux alatt '/'
   const sep = /^[A-Za-z]:|\\/.test(r.path) ? '\\' : '/';
   const abs = r.path.replace(/[\\/]+$/, '') + sep + f.path.split('/').join(sep);
@@ -988,7 +1015,7 @@ function fileMenu(e, r, list, f) {
     list === 'staged' ? { label: multi.length > 1 ? `Unstage (${multi.length})` : 'Unstage', icon: 'minus', action: () => unstagePaths(multi) } : null,
     list === 'unstaged' ? { label: multi.length > 1 ? t('Változások elvetése ({0})…', multi.length) : t('Változások elvetése…'), icon: 'undo', danger: true, action: () => discardFiles(files) } : null,
     list === 'staged' ? { label: multi.length > 1 ? t('Változások elvetése ({0})…', multi.length) : t('Változások elvetése…'), icon: 'undo', danger: true, action: () => discardStaged(files) } : null,
-    list === 'staged' || list === 'unstaged' ? { label: t('Összes kijelölése'), icon: 'check', action: () => { r.status[list].forEach((x) => r.multi[list].add(x.path)); renderContent(true); } } : null,
+    list === 'staged' || list === 'unstaged' || (list === 'commit' && S.filestar) ? { label: t('Összes kijelölése'), icon: 'check', action: () => { all.forEach((x) => r.multi[list].add(x.path)); redrawSelection(r, list); } } : null,
     list === 'conflicted' ? { label: t('Saját verzió (ours)'), icon: 'check', action: () => resolve(f.path, 'ours') } : null,
     list === 'conflicted' ? { label: t('Másik verzió (theirs)'), icon: 'check', action: () => resolve(f.path, 'theirs') } : null,
     list === 'conflicted' ? { label: t('Megjelölés feloldottként'), icon: 'check', action: () => resolve(f.path, 'mark') } : null,
@@ -998,6 +1025,7 @@ function fileMenu(e, r, list, f) {
     { label: t('Útvonal másolása'), icon: 'copy', action: () => copy(f.path) },
     S.settings.diff_tool_path && list !== 'conflicted' ? { label: t('Külső összehasonlítás'), icon: 'compare', action: extDiff(r, workingSides(list, f)) } : null,
     S.filestar && (list === 'staged' || list === 'unstaged') ? { label: multi.length > 1 ? t('Feltöltés FileStarral ({0})…', multi.length) : t('Feltöltés FileStarral…'), icon: 'push', action: () => uploadWithFilestar(r, files.filter((x) => x.status !== 'D').map((x) => x.path)) } : null,
+    S.filestar && rev ? { label: multi.length > 1 ? t('Feltöltés FileStarral ({0})…', multi.length) : t('Feltöltés FileStarral…'), icon: 'push', disabled: files.every((x) => x.status === 'D'), action: () => uploadWithFilestar(r, files.filter((x) => x.status !== 'D').map((x) => x.path), rev) } : null,
     '-',
     f.status !== '?' ? { label: t('Fájl előzmények'), icon: 'history', action: () => fileHistory(f.path) } : null,
     f.status !== '?' && f.status !== 'A' ? { label: 'Blame', icon: 'blame', action: () => showBlame(f.path, '') } : null,
@@ -1192,6 +1220,7 @@ async function selectCommit(r, hash, silent) {
   try {
     const d = await invoke('commit_details', { repo: r.path, hash });
     if (r.selCommit !== hash) return;
+    if (r.commitDetails?.hash !== d.hash) { r.multi.commit.clear(); delete r.anchor.commit; }
     r.commitDetails = d;
     renderDetails(detailsEl, r);
   } catch (e) {
@@ -1203,6 +1232,8 @@ function renderDetails(el, r, keep) {
   const d = r.commitDetails;
   const dv = diffView();
   const lines = d.message.split('\n');
+  const picked = r.multi.commit, n = d.files.length;
+  const scrollTop = keep ? el.querySelector('.details-body')?.scrollTop || 0 : 0;
   const msg = h('div.msg', h('div.s', lines[0]), lines.slice(1).join('\n').replace(/^\n+/, ''));
   const link = (hash) => h('a', { on: { click: () => showRefInHistory(hash, short(hash)) } }, short(hash));
   const meta = h('div.cmeta',
@@ -1215,10 +1246,20 @@ function renderDetails(el, r, keep) {
       d.refs.length ? h('tr', h('td', t('Refek')), h('td', d.refs.join(', '))) : null),
     h('div', { style: { marginTop: '8px', display: 'flex', gap: '6px' } },
       aiOn() ? h('button.btn.sm.ai', { on: { click: () => aiCommit(r, d.hash) } }, icon('sparkle'), t('AI magyarázat')) : null,
-      h('button.btn.sm', { on: { click: () => { r.compare = { from: d.parents[0] || '', to: d.hash, mergeBase: false, result: null }; setView('compare'); runCompare(r); } } }, icon('compare'), t('Összehasonlítás'))),
+      h('button.btn.sm', { on: { click: () => { r.compare = { from: d.parents[0] || '', to: d.hash, mergeBase: false, result: null }; setView('compare'); runCompare(r); } } }, icon('compare'), t('Összehasonlítás')),
+      S.filestar ? h('button.btn.sm', { disabled: !d.files.some((f) => f.status !== 'D' && (!picked.size || picked.has(f.path))) || null, title: t('Kijelöltek (vagy a commit összes fájljának) feltöltése FileStarral'), on: { click: () => uploadCommit(r, d.hash, picked) } }, icon('push'), 'FileStar') : null),
   );
   const files = h('div', d.files.map((f) => fileRow(r, 'commit', f, (x) => selectCommitFile(r, d, x))));
-  el.replaceChildren(h('div.pane-h', t('Commit részletek'), h('span.sub', t('{0} fájl', d.files.length))), h('div.details-body', meta, files));
+  let allChk = null;
+  if (S.filestar) {
+    allChk = h('input.fchk', { type: 'checkbox', disabled: !n || null, title: t('Összes kijelölése'),
+      on: { click: () => { if (picked.size === n) picked.clear(); else d.files.forEach((f) => picked.add(f.path)); redrawSelection(r, 'commit'); } } });
+    allChk.checked = n > 0 && picked.size === n;
+    allChk.indeterminate = picked.size > 0 && picked.size < n;
+  }
+  const body = h('div.details-body', meta, files);
+  el.replaceChildren(h('div.pane-h', allChk, t('Commit részletek'), h('span.sub', picked.size ? t('{0} / {1} kijelölve', picked.size, n) : t('{0} fájl', n))), body);
+  body.scrollTop = scrollTop;
   const sel = (keep && r.selFile?.list === 'commit' && d.files.find((f) => f.path === r.selFile.path)) || d.files[0];
   if (sel) { if (!(keep && dv._key === `${d.hash}|${sel.path}`)) selectCommitFile(r, d, sel); }
   else dv.clear(t('A commit nem tartalmaz fájl változást.'));
@@ -1532,6 +1573,7 @@ function commitMenu(e, r, c) {
     { label: t('Összehasonlítás a working tree-vel'), icon: 'compare', action: () => { r.compare = { from: c.hash, to: '', mergeBase: false, result: null }; setView('compare'); runCompare(r); } },
     { label: t('Összehasonlítás HEAD-del'), icon: 'compare', action: () => { r.compare = { from: c.hash, to: 'HEAD', mergeBase: false, result: null }; setView('compare'); runCompare(r); } },
     aiOn() && { label: t('AI magyarázat'), icon: 'sparkle', action: () => aiCommit(r, c.hash) },
+    S.filestar && { label: t('A commit fájljainak feltöltése FileStarral…'), icon: 'push', action: () => uploadCommit(r, c.hash) },
     '-',
     { label: t('Hash másolása'), icon: 'copy', action: () => copy(c.hash) },
     { label: t('Üzenet másolása'), icon: 'copy', action: () => copy(c.subject) },

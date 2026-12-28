@@ -1,6 +1,16 @@
 GitStar - What's new
 ====================
 
+1.0.20
+------
+- Files of a commit (pushed or not) can be uploaded with FileStar: from
+  the right-click menu of a file or with the FileStar button in the
+  commit details, or from the right-click menu of the commit in the
+  history. Select files with the checkboxes, Shift (range) or Ctrl;
+  without a selection the button uploads all files of the commit. The
+  version in that commit is uploaded, even if the file has changed
+  since; deleted files are left out.
+
 1.0.19
 ------
 - FtpStar is now called FileStar: the upload button and menu item have

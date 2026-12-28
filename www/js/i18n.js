@@ -30,6 +30,8 @@ const EN = {
   'Feltöltés FileStarral…': 'Upload with FileStar…',
   'Feltöltés FileStarral ({0})…': 'Upload with FileStar ({0})…',
   'Kijelöltek (vagy az összes staged fájl) feltöltése FileStarral': 'Upload the selected (or all staged) files with FileStar',
+  'A commit fájljainak feltöltése FileStarral…': 'Upload the files of this commit with FileStar…',
+  'Kijelöltek (vagy a commit összes fájljának) feltöltése FileStarral': 'Upload the selected files (or all files of the commit) with FileStar',
   'Megnyitás a külső összehasonlítóban': 'Open in the external compare tool',
   'üres = nincs (pl. DiffStar)': 'empty = none (e.g. DiffStar)',
   'Program': 'Program',
